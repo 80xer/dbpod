@@ -287,7 +287,7 @@ it("makes definitions selectable but read-only and disables SQL execution shortc
   expect(view.state.doc.toString()).toBe("SELECT 1;");
 });
 
-it("indents by four spaces with Tab, Shift+Tab and a new line inside parentheses, without moving focus", () => {
+it("indents by four spaces with Tab and Shift+Tab, without moving focus", () => {
   let view!: EditorView;
   render(<SqlEditor initialSql="SELECT 1;" onViewReady={(next) => { if (next) view = next; }} />);
   const content = screen.getByLabelText("SQL 편집기");
@@ -297,9 +297,45 @@ it("indents by four spaces with Tab, Shift+Tab and a new line inside parentheses
   expect(document.activeElement).toBe(content);
   fireEvent.keyDown(content, { key: "Tab", code: "Tab", shiftKey: true });
   expect(view.state.doc.toString()).toBe("SELECT 1;");
-  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "SELECT count(" }, selection: { anchor: 13 } });
-  fireEvent.keyDown(content, { key: "Enter", code: "Enter" });
-  expect(view.state.doc.toString()).toBe("SELECT count(\n    ");
+});
+
+it("types spaces to the next indent stop at a bare cursor, and indents the selected lines with Tab", () => {
+  let view!: EditorView;
+  render(<SqlEditor initialSql={"SELECT 1,\n2;"} onViewReady={(next) => { if (next) view = next; }} />);
+  const content = screen.getByLabelText("SQL 편집기");
+  view.dispatch({ selection: { anchor: 6 } });
+  fireEvent.keyDown(content, { key: "Tab", code: "Tab" });
+  expect(view.state.doc.toString()).toBe("SELECT   1,\n2;");
+  expect(view.state.selection.main.head).toBe(8);
+  view.dispatch({ selection: { anchor: 3, head: 14 } });
+  fireEvent.keyDown(content, { key: "Tab", code: "Tab" });
+  expect(view.state.doc.toString()).toBe("    SELECT   1,\n    2;");
+});
+
+it.each([
+  ["select  *\n    from cms.fnn_acct_rev", "", "\n    "],
+  ["select *", "", "\n"],
+  ["select *", "\n\nselect 1", "\n"],
+  ["SELECT count(", "", "\n"],
+  ["select", "", "\n    "],
+  ["    FROM  ", "\nselect 1", "\n        "],
+  ["select *\n    from t\n    where", "", "\n        "],
+  ["select 'from'", "", "\n"],
+  ["-- pick where", "", "\n"],
+])("starts the new line where the line above starts, one step deeper after select/from/where: %j%j", (before, after, inserted) => {
+  let view!: EditorView;
+  render(<SqlEditor initialSql={before + after} onViewReady={(next) => { if (next) view = next; }} />);
+  view.dispatch({ selection: { anchor: before.length } });
+  fireEvent.keyDown(view.contentDOM, { key: "Enter", code: "Enter" });
+  expect(view.state.doc.toString()).toBe(before + inserted + after);
+});
+
+it.each(["    from", "select", "    where x = 1"])("starts the new line at column 0 with Shift+Enter: %j", (before) => {
+  let view!: EditorView;
+  render(<SqlEditor initialSql={before} onViewReady={(next) => { if (next) view = next; }} />);
+  view.dispatch({ selection: { anchor: before.length } });
+  fireEvent.keyDown(view.contentDOM, { key: "Enter", code: "Enter", shiftKey: true });
+  expect(view.state.doc.toString()).toBe(`${before}\n`);
 });
 
 it("colours each full four-column indent step in turn and leaves a partial step plain", () => {

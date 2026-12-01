@@ -490,7 +490,7 @@ export function ResultGrid({ resultTabId, hiddenColumns, sort, onHeaderClick, on
           maxWidth: `${getColumnWidth(c.name)}px`,
           flex: `0 0 ${getColumnWidth(c.name)}px`,
         }}
-        className={`shrink-0 select-none truncate border-b border-r border-gray-100 px-2 py-1 ${
+        className={`shrink-0 select-none overflow-hidden text-ellipsis whitespace-pre border-b border-r border-gray-100 px-2 py-1 ${
           draft ? "bg-amber-100 font-medium" : cellClass(cell)
         } ${draft?.value === null ? "italic text-gray-500" : ""}`}
         title={shown}
@@ -689,7 +689,7 @@ export function ResultGrid({ resultTabId, hiddenColumns, sort, onHeaderClick, on
                             maxWidth: `${getColumnWidth(c.name)}px`,
                             flex: `0 0 ${getColumnWidth(c.name)}px`,
                           }}
-                          className={`shrink-0 truncate border-b border-r border-gray-100 px-2 py-1 ${
+                          className={`shrink-0 overflow-hidden text-ellipsis whitespace-pre border-b border-r border-gray-100 px-2 py-1 ${
                             !cell || cell.mode !== "value" ? "italic text-gray-400" : ""
                           }`}
                           onMouseDown={(event) => {

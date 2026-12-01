@@ -1,7 +1,23 @@
 import type { EditorView } from "@codemirror/view";
 import { format } from "sql-formatter";
 
-import { statementAt } from "./statementSplitter";
+import { statementAt, stripLiterals } from "./statementSplitter";
+
+const TAB_WIDTH = 4;
+const joinLine = /^ {4,}(?:natural\s+)?(?:(?:left|right|full)(?:\s+outer)?\s+|inner\s+|cross\s+)?join\b/i;
+
+/**
+ * sql-formatter, with each JOIN pulled out to its FROM keyword's level; its ON
+ * conditions stay one step in. Lines inside literals or comments are left alone.
+ */
+export function formatSql(sql: string): string {
+  const formatted = format(sql, { language: "postgresql", keywordCase: "lower", tabWidth: TAB_WIDTH });
+  const code = stripLiterals(formatted).split("\n");
+  return formatted
+    .split("\n")
+    .map((line, i) => (joinLine.test(code[i]) ? line.slice(TAB_WIDTH) : line))
+    .join("\n");
+}
 
 /** The range to reformat: the selection when there is one, else the statement at the cursor. */
 export function formatRange(doc: string, from: number, to: number): { from: number; to: number } | null {
@@ -23,7 +39,7 @@ export function formatSqlInEditor(view: EditorView): boolean {
   const original = doc.slice(range.from, range.to);
   let formatted: string;
   try {
-    formatted = format(original, { language: "postgresql", keywordCase: "lower", tabWidth: 4 });
+    formatted = formatSql(original);
   } catch {
     // Unparseable SQL is left exactly as typed; the editor is not a linter.
     return false;

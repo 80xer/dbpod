@@ -1,9 +1,9 @@
 import { PostgreSQL, sql } from "@codemirror/lang-sql";
 import { acceptCompletion, autocompletion, completionStatus, startCompletion } from "@codemirror/autocomplete";
-import { indentWithTab } from "@codemirror/commands";
+import { indentLess, indentMore, insertNewlineAndIndent } from "@codemirror/commands";
 import { findNext, findPrevious, gotoLine, openSearchPanel, search, selectNextOccurrence, selectSelectionMatches } from "@codemirror/search";
-import { HighlightStyle, indentUnit, syntaxHighlighting } from "@codemirror/language";
-import { EditorSelection, EditorState, Prec, StateEffect, StateField, type SelectionRange } from "@codemirror/state";
+import { getIndentUnit, HighlightStyle, indentService, indentUnit, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+import { countColumn, EditorSelection, EditorState, Prec, StateEffect, StateField, type SelectionRange } from "@codemirror/state";
 import { EditorView, keymap, tooltips, type Command, type KeyBinding } from "@codemirror/view";
 import { parseMixed, type SyntaxNode } from "@lezer/common";
 import { tags } from "@lezer/highlight";
@@ -15,6 +15,45 @@ import { bracketColors } from "./bracketColors";
 import { formatSqlInEditor } from "./formatSql";
 import { indentRainbow } from "./indentRainbow";
 import { sqlCompletionSource } from "./sqlCompletion";
+
+/** Tab indents selected lines; at a bare cursor it types spaces up to the next indent stop. */
+const insertTab: Command = (view) => {
+  const { state } = view;
+  if (state.selection.ranges.some((range) => !range.empty)) return indentMore(view);
+  const unit = getIndentUnit(state);
+  view.dispatch(state.update(state.changeByRange((range) => {
+    const line = state.doc.lineAt(range.head);
+    const column = countColumn(line.text.slice(0, range.head - line.from), state.tabSize);
+    const insert = " ".repeat(unit - (column % unit));
+    return { changes: { from: range.head, insert }, range: EditorSelection.cursor(range.head + insert.length) };
+  }), { scrollIntoView: true, userEvent: "input" }));
+  return true;
+};
+
+const clauseKeyword = /\b(?:select|from|where)\s*$/i;
+let newlineAtColumnZero = false;
+/**
+ * Enter starts where the line above starts, one indent unit deeper right after a
+ * SELECT/FROM/WHERE keyword (not one inside a string or comment). Shift+Enter starts at column 0.
+ */
+const keepLineIndent = indentService.of((context, pos) => {
+  if (newlineAtColumnZero) return 0;
+  const { state } = context;
+  const line = state.doc.lineAt(pos);
+  const indent = countColumn(/^[ \t]*/.exec(line.text)![0], state.tabSize);
+  const keyword = clauseKeyword.exec(state.doc.sliceString(line.from, pos));
+  const opensClause = keyword !== null && syntaxTree(state).resolveInner(line.from + keyword.index + 1).name === "Keyword";
+  return opensClause ? indent + context.unit : indent;
+});
+
+const insertNewlineAtColumnZero: Command = (view) => {
+  newlineAtColumnZero = true;
+  try {
+    return insertNewlineAndIndent(view);
+  } finally {
+    newlineAtColumnZero = false;
+  }
+};
 
 const setSelectionOrigin = StateEffect.define<SelectionRange | null>();
 
@@ -180,6 +219,7 @@ export function SqlEditor({
           syntaxHighlighting(dbpodHighlightStyle),
           // Matches the formatter's tabWidth so typed and formatted SQL line up.
           indentUnit.of("    "),
+          keepLineIndent,
           EditorState.tabSize.of(4),
           indentRainbow,
           bracketColors,
@@ -226,8 +266,12 @@ export function SqlEditor({
                   ? [{ key, run: command }]
                   : [{ key, run: command }, { key: builtIn, run: () => true }];
               }),
-              // Tab accepts an open completion like Enter; with no list open it indents.
-              ...(readOnly ? [] : [{ key: "Tab", run: acceptCompletion }, indentWithTab]),
+              // Tab accepts an open completion like Enter; otherwise insertTab.
+              ...(readOnly ? [] : [
+                { key: "Tab", run: acceptCompletion },
+                { key: "Tab", run: insertTab, shift: indentLess },
+                { key: "Shift-Enter", run: insertNewlineAtColumnZero },
+              ]),
             ]),
           ),
           EditorView.theme({
