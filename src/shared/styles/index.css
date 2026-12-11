@@ -20,6 +20,12 @@
   font-size: var(--app-font-size);
 }
 
+/* Stop the macOS WebView rubber-band bounce of the whole window. */
+html,
+body {
+  overscroll-behavior: none;
+}
+
 body,
 button,
 input,
