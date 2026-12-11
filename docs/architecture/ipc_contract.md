@@ -548,6 +548,8 @@ type QuerySessionCloseRequest = {
 }
 ```
 
+idempotent: 이미 닫혔거나 재연결로 사라진 sessionId는 성공으로 처리해 Query Tab을 닫을 수 있게 한다.
+
 ### 9.3 `query_session_rollback`
 
 열린 또는 failed transaction을 명시적으로 rollback한다.

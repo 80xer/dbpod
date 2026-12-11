@@ -680,6 +680,21 @@ async fn session_close_rolls_back_and_kills_backend() {
     }
 }
 
+#[tokio::test]
+async fn session_close_is_idempotent() {
+    let (_node, state) = setup().await;
+    let (sink, mut rx) = sink_channel();
+    let accepted = query_service::execute(&state, req("t1", "SELECT 1", 10), sink).unwrap();
+    let _ = collect_events(&state, &accepted.execution_id, &mut rx).await;
+    let close = QuerySessionCloseRequest {
+        session_id: accepted.session_id.clone(),
+        rollback_open_transaction: true,
+    };
+    query_service::session_close(&state, &close).await.unwrap();
+    // A tab whose session is already gone must still be closable.
+    query_service::session_close(&state, &close).await.unwrap();
+}
+
 use sqlx::Connection;
 
 #[tokio::test]

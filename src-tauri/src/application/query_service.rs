@@ -76,7 +76,12 @@ pub async fn session_close(
                 break;
             }
         }
-        found.ok_or_else(|| AppError::invalid_request("unknown session"))?
+        // Already closed, or dropped by a reconnect: nothing left to close, so
+        // the tab must still be able to go away.
+        match found {
+            Some(handle) => handle,
+            None => return Ok(()),
+        }
     };
 
     // Stop a running execution first so Close isn't stuck behind it.
@@ -90,18 +95,21 @@ pub async fn session_close(
     });
 
     let (tx, rx) = tokio::sync::oneshot::channel();
-    handle
+    // A dead actor already dropped its connection; only a live one needs to confirm.
+    if handle
         .tx
         .send(SessionMsg::Close {
             rollback: req.rollback_open_transaction,
             reply: tx,
         })
         .await
-        .map_err(|_| AppError::internal("session already gone"))?;
-    tokio::time::timeout(std::time::Duration::from_secs(5), rx)
-        .await
-        .map_err(|_| AppError::internal("session close timed out"))?
-        .map_err(|_| AppError::internal("session closed without confirmation"))?;
+        .is_ok()
+    {
+        tokio::time::timeout(std::time::Duration::from_secs(5), rx)
+            .await
+            .map_err(|_| AppError::internal("session close timed out"))?
+            .map_err(|_| AppError::internal("session closed without confirmation"))?;
+    }
     let ids: Vec<String> = state
         .large_values
         .lock()
